@@ -153,7 +153,16 @@ let ac,out,muted=false;try{muted=localStorage.getItem('bosco-muto')==='1'}catch(
 const PENT=[0,2,4,7,9],WAVE=['triangle','sine','triangle','sine'];
 function audio(){if(muted)return;if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=new A();out=ac.createDynamicsCompressor();const m=ac.createGain();m.gain.value=.55;out.connect(m);m.connect(ac.destination);
   const d=ac.createDelay();d.delayTime.value=.23;const f=ac.createGain();f.gain.value=.25;out.connect(d);d.connect(f);f.connect(d);f.connect(m)}
- if(ac.state!=='running')ac.resume().catch(()=>{})}
+ if(ac.state!=='running'){const q=ac.resume();if(q&&q.catch)q.catch(()=>{})}}
+// iPad: Safari sblocca l'audio solo alla fine di un tocco, e in modalita silenziosa azzera Web Audio;
+// un file audio muto in riproduzione lo fa trattare come musica
+let quiet=null,primed=false;
+function unlock(){if(muted)return;try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ audio();if(!ac)return;
+ if(!primed){primed=true;const b=ac.createBufferSource();b.buffer=ac.createBuffer(1,1,22050);b.connect(ac.destination);b.start(0)}
+ if(!quiet){const n=8000,h=String.fromCharCode,w=v=>h(v&255,v>>8&255,v>>16&255,v>>24&255);quiet=document.createElement('audio');quiet.setAttribute('playsinline','');quiet.setAttribute('x-webkit-airplay','deny');quiet.loop=true;quiet.src='data:audio/wav;base64,'+btoa('RIFF'+w(36+n)+'WAVEfmt '+w(16)+h(1,0,1,0)+w(8000)+w(8000)+h(1,0,8,0)+'data'+w(n)+new Array(n+1).join(h(128)))}
+ if(quiet.paused){const q=quiet.play();if(q&&q.catch)q.catch(()=>{})}}
+for(const n of['touchend','pointerup','click'])document.addEventListener(n,unlock,true);
 function note(y,vol=.3,when=0){if(!ac||muted)return;const i=clamp(Math.round(-y*15),0,15),m=[60,62,57,65][season]+PENT[i%5]+12*Math.floor(i/5),f=440*2**((m-69)/12),t=ac.currentTime+when,len=season===3?1.3:.65;
  for(const[k,v]of[[1,vol],[season===3?3:2,vol*.22]]){const o=ac.createOscillator(),e=ac.createGain();o.type=WAVE[season];o.frequency.value=f*k;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(v,t+.012);e.gain.exponentialRampToValueAtTime(.0008,t+len);o.connect(e);e.connect(out);o.start(t);o.stop(t+len+.05)}}
 function whoosh(){if(!ac||muted)return;const n=ac.sampleRate*1.4,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n);const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=b;f.type='bandpass';f.Q.value=1.4;f.frequency.setValueAtTime(300,ac.currentTime);f.frequency.linearRampToValueAtTime(1100,ac.currentTime+.7);f.frequency.linearRampToValueAtTime(350,ac.currentTime+1.4);s.connect(f);f.connect(out);s.start()}
@@ -193,7 +202,7 @@ function fruitBar(){const w=$('fruits');while(w.firstChild)w.removeChild(w.first
  b.addEventListener('click',()=>{audio();brush=i;[...w.children].forEach((c,k)=>c.setAttribute('aria-pressed',k-1===brush));note(-.3-i*.12)});w.append(b)}}
 const mark=()=>{fruitBar();[...$('trees').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===tree));[...$('seasons').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===season))};
 const showMute=()=>{$('mute').setAttribute('aria-pressed',muted);$('mute').setAttribute('aria-label',muted?'Accendi audio':'Spegni audio')};
-$('mute').addEventListener('click',()=>{muted=!muted;try{localStorage.setItem('bosco-muto',muted?'1':'0')}catch(e){}if(muted){if(ac)ac.suspend()}else{audio();note(-.4);note(-.6,.3,.12)}showMute()});showMute();
+$('mute').addEventListener('click',()=>{muted=!muted;try{localStorage.setItem('bosco-muto',muted?'1':'0')}catch(e){}if(muted){if(ac)ac.suspend();if(quiet)quiet.pause()}else{unlock();note(-.4);note(-.6,.3,.12)}showMute()});showMute();
 const meImg=$('me').querySelector('img'),setMe=d=>{meImg.src=d;meImg.hidden=false;$('me').classList.add('has');$('me').setAttribute('aria-label','Foto (tieni premuto per cambiarla)')};
 try{const d=localStorage.getItem('bosco-foto');if(d)setMe(d)}catch(e){}
 let hold,held=false;$('me').addEventListener('pointerdown',()=>{held=false;hold=setTimeout(()=>{held=true},1200)});for(const n of['pointerup','pointercancel','pointerleave'])$('me').addEventListener(n,()=>clearTimeout(hold));
@@ -279,7 +288,7 @@ function frame(t){requestAnimationFrame(frame);if(!wood)return;const dt=Math.min
   if(sn>0){g.globalAlpha=sn*.95;dot(g,f.x,f.y,1.5+f.v**3*3.6,'#fff')}
   const e=wt(0);if(e>0&&f.v>.7){g.globalAlpha=e*.9;g.fillStyle='#ffc4d7';g.beginPath();g.ellipse(f.x,f.y,7,4,f.p,0,TAU);g.fill()}}
  g.globalAlpha=1}
-document.addEventListener('visibilitychange',()=>{if(ac&&document.hidden)ac.suspend();else if(ac&&!muted)ac.resume().catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{if(quiet&&document.hidden)quiet.pause();if(ac&&document.hidden)ac.suspend();else if(ac&&!muted)ac.resume().catch(()=>{})});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 addEventListener('resize',resize);resize();mark();requestAnimationFrame(frame);
 }
